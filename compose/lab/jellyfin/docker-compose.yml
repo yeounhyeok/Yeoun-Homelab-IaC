@@ -7,6 +7,8 @@ services:
   jellyfin:
     image: jellyfin/jellyfin:10.11.7@sha256:17285f9cce63b3519ccad82b84497fc22482c20f8b8bbe0580d51fec5deaa6fd
     container_name: jellyfin
+    # 2026-11-20 n4200로 복귀(학교망 UDP 제한). 롤백용 정지 보존: `docker compose --profile disabled up -d`
+    profiles: ["disabled"]
     user: 1000:1000
     ports:
       - 8096:8096/tcp

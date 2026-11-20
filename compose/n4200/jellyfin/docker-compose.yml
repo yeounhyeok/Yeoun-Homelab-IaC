@@ -1,10 +1,10 @@
 # Managed in Yeoun-Homelab-IaC (compose/n4200/jellyfin).
 services:
   jellyfin:
-    image: jellyfin/jellyfin
+    # 2026-11-20 lab(GTX 1050) -> n4200 복귀. 학교망 UDP ~110Mbps 제한 때문에 lab<->홈(n4000) Tailscale 경로가
+    # 스트리밍 병목(캠퍼스 수신 UDP 상한, 순수 TCP는 43~87MB/s). 10.11.7 digest는 lab과 동일(DB 스키마 일치).
+    image: jellyfin/jellyfin:10.11.7@sha256:17285f9cce63b3519ccad82b84497fc22482c20f8b8bbe0580d51fec5deaa6fd
     container_name: jellyfin
-    # 2026-10-26 lab(GTX 1050)으로 이전. 롤백용으로 정지 보존: `docker compose --profile disabled up -d`
-    profiles: ["disabled"]
     user: 1000:1000 # 보통 우분투 기본 유저 ID, 권한 문제를 위해 권장
     group_add:
       - "44"
