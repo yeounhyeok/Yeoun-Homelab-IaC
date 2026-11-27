@@ -10,23 +10,67 @@
       check_mode: false
       changed_when: false
 
-- name: Manage subway npm only
+- name: Publish only the private subway listener
   hosts: n4000
   gather_facts: false
   any_errors_fatal: true
+  become: true
+  vars:
+    dest: /etc/subway-ingress
   tasks:
-    - name: Apply or verify the guarded npm addition
-      become: true
-      ansible.builtin.script:
-        cmd: files/subway/npm.py {{ ansible_check_mode | ternary('check', 'apply') }}
-        executable: /usr/bin/python3
+    - name: Verify existing shared subway vhost without touching NPM
+      ansible.builtin.script: {cmd: files/subway/npm.py check, executable: /usr/bin/python3}
+      register: shared
+      failed_when: shared.rc != 0 or 'EQUAL' not in shared.stdout
       check_mode: false
-      register: subway_result
-      changed_when: "'CHANGE' in subway_result.stdout"
-
-    - name: Report target ID or backup path
-      ansible.builtin.debug:
-        var: subway_result.stdout_lines
+      changed_when: false
+    - name: Require shared connector route to remain forbidden
+      ansible.builtin.command: curl -sm8 --resolve subway.yeoun.org:443:127.0.0.1 -o /dev/null -w %{http_code} https://subway.yeoun.org/
+      register: blocked
+      failed_when: blocked.rc != 0 or blocked.stdout != '403'
+      changed_when: false
+      check_mode: false
+    - name: Guard isolated directory, container, port and certificate lineage
+      ansible.builtin.script: {cmd: files/subway/check-ingress.py, executable: /usr/bin/python3}
+      changed_when: false
+      check_mode: false
+    - name: Create isolated configuration directory
+      ansible.builtin.file: {path: "{{ dest }}", state: directory, mode: '0700'}
+      register: directory
+    - name: Install only the dedicated listener files
+      ansible.builtin.copy:
+        src: "files/subway/ingress/{{ item }}"
+        dest: "{{ dest }}/{{ item }}"
+        backup: true
+        mode: '0600'
+      loop: [compose.yml, listen.py, nginx.conf]
+      register: configs
+      when: not (ansible_check_mode and directory.changed)
+    - name: Converge only this listener without pulling images
+      ansible.builtin.command: >-
+        docker compose -p subway-ingress up -d --no-build --no-deps --pull never
+        {{ '--force-recreate' if configs.changed else '' }} nginx
+      args: {chdir: "{{ dest }}"}
+      register: up
+      changed_when: "'Started' in up.stderr or 'Created' in up.stderr"
+      when: not ansible_check_mode
+    - name: Confirm IP and input interface on the kernel listener
+      ansible.builtin.command: ss -H -lnt sport = :18443
+      register: bound
+      retries: 8
+      delay: 2
+      until: bound.stdout_lines | length == 1 and '100.124.4.110%tailscale0:18443' in bound.stdout
+      changed_when: false
+      when: not ansible_check_mode
+    - name: Require real TLS from arm before publishing links
+      delegate_to: localhost
+      become: false
+      ansible.builtin.uri:
+        url: https://subway.yeoun.org:18443/health
+        use_proxy: false
+      register: health
+      failed_when: health.status != 200 or health.json.status != 'ok'
+      when: not ansible_check_mode
 
 - name: Manage subway homepage only
   hosts: n4200

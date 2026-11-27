@@ -1,0 +1,23 @@
+services:
+  nginx:
+    image: jc21/nginx-proxy-manager@sha256:52b2c59994f3d36acfcf70a1626f29734df0ed8c71bacc0269f78b6f939858bb
+    container_name: subway-ingress
+    pull_policy: never
+    network_mode: host
+    restart: unless-stopped
+    init: true
+    entrypoint: [/opt/certbot/bin/python3, -B, /config/listen.py]
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [SETUID, SETGID, CHOWN, KILL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 96m
+    pids_limit: 20
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+      - /data:size=1m,mode=0700
+    volumes:
+      - ./nginx.conf:/config/nginx.conf:ro
+      - ./listen.py:/config/listen.py:ro
+      - /home/yeoun/docker_volumes/nginx-proxy-manager/letsencrypt/live/npm-63:/etc/letsencrypt/live/npm-63:ro
+      - /home/yeoun/docker_volumes/nginx-proxy-manager/letsencrypt/archive/npm-63:/etc/letsencrypt/archive/npm-63:ro
