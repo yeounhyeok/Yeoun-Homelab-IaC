@@ -1,0 +1,66 @@
+---
+# From this worktree on arm: scripts/with-vaultwarden.sh ansible-playbook playbooks/subway_publish.yml
+- name: Refuse an occupied upstream port
+  hosts: n4200
+  gather_facts: false
+  any_errors_fatal: true
+  tasks:
+    - name: Inspect origin bindings without starting the app
+      ansible.builtin.script: {cmd: files/subway/port.py, executable: /usr/bin/python3}
+      check_mode: false
+      changed_when: false
+
+- name: Manage subway npm only
+  hosts: n4000
+  gather_facts: false
+  any_errors_fatal: true
+  tasks:
+    - name: Apply or verify the guarded npm addition
+      become: true
+      ansible.builtin.script:
+        cmd: files/subway/npm.py {{ ansible_check_mode | ternary('check', 'apply') }}
+        executable: /usr/bin/python3
+      check_mode: false
+      register: subway_result
+      changed_when: "'CHANGE' in subway_result.stdout"
+
+    - name: Report target ID or backup path
+      ansible.builtin.debug:
+        var: subway_result.stdout_lines
+
+- name: Manage subway homepage only
+  hosts: n4200
+  gather_facts: false
+  any_errors_fatal: true
+  tasks:
+    - name: Apply or verify the guarded homepage addition
+      ansible.builtin.script:
+        cmd: files/subway/homepage.py {{ ansible_check_mode | ternary('check', 'apply') }}
+        executable: /usr/bin/python3
+      check_mode: false
+      register: subway_result
+      changed_when: "'CHANGE' in subway_result.stdout"
+
+    - name: Report target ID or backup path
+      ansible.builtin.debug:
+        var: subway_result.stdout_lines
+
+- name: Manage subway kuma only
+  hosts: arm
+  gather_facts: false
+  any_errors_fatal: true
+  connection: local
+  tasks:
+    - name: Apply or verify the guarded kuma addition
+      ansible.builtin.command:
+        argv:
+          - /usr/bin/python3
+          - "{{ playbook_dir }}/files/subway/kuma.py"
+          - "{{ ansible_check_mode | ternary('check', 'apply') }}"
+      check_mode: false
+      register: subway_result
+      changed_when: "'CHANGE' in subway_result.stdout"
+
+    - name: Report target ID or backup path
+      ansible.builtin.debug:
+        var: subway_result.stdout_lines
