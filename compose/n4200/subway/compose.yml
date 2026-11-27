@@ -1,0 +1,26 @@
+name: subway
+services:
+  subway:
+    image: subway:605a933ffc66b51a8dbf9c5b3449d696f1ea3608
+    pull_policy: never
+    container_name: subway
+    restart: unless-stopped
+    user: "1000:1000"
+    ports:
+      - "100.107.164.5:18784:8080"
+    volumes:
+      - type: bind
+        source: ./artifacts
+        target: /artifacts
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ./data
+        target: /data
+        bind: {create_host_path: false}
+    read_only: true
+    tmpfs: ["/tmp:size=16m,mode=1777"]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    logging:
+      options: {max-size: 5m, max-file: "2"}

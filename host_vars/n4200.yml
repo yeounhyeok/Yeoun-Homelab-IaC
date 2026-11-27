@@ -13,6 +13,7 @@ compose_projects:
   - { name: quartz, dir: docker_volumes/quartz, file: docker-compose.yml }
   - { name: syncthing_n4200, dir: docker_volumes/syncthing_n4200, file: docker-compose.yml }
   - { name: vikunja, dir: docker_volumes/vikunja, file: docker-compose.yml, secrets: true }
+  - { name: subway, dir: docker_volumes/subway, file: compose.yml }
   - { name: astro-blog, dir: services/astro-blog, file: compose.yml }
 
 # LEGACY (2026-10-26, old 192.168.45.0/24 home network): the home router forwarded

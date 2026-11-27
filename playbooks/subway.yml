@@ -1,0 +1,106 @@
+---
+- name: Deploy only the standalone subway web service
+  hosts: n4200
+  gather_facts: false
+  vars:
+    project: /home/yeoun/docker_volumes/subway
+    repo: "{{ lookup('env', 'HOME') }}/work/subway-congestion-api"
+    bundle: "{{ lookup('env', 'HOME') }}/work/subway-demo-bundle"
+    manifest: "{{ playbook_dir }}/../compose/n4200/subway/compose.yml"
+    image: "{{ (lookup('file', manifest) | from_yaml).services.subway.image }}"
+    revision: "{{ image.split(':')[1] }}"
+    files:
+      - {dir: model, sha256: df2d4749fe528f798a915bba82da8c6c560250c8884172f304797782b76ac56e}
+      - {dir: stations, sha256: b0a721c5dc9bc2ace3af9b30d8a0af62647a9332d40a48857a3bbcefcf097792}
+  tasks:
+    - name: Confirm exact target and immutable app revision
+      ansible.builtin.assert:
+        that:
+          - inventory_hostname == 'n4200'
+          - revision is match('^[a-f0-9]{40}$')
+    - name: Confirm Tailscale address on this host
+      ansible.builtin.command: tailscale ip -4
+      register: ts
+      changed_when: false
+      check_mode: false
+      failed_when: ts.rc != 0 or ts.stdout != '100.107.164.5'
+    - name: Hash approved local model files
+      delegate_to: localhost
+      ansible.builtin.stat:
+        path: "{{ bundle }}/{{ item.dir }}/{{ item.dir }}.json"
+        checksum_algorithm: sha256
+      loop: "{{ files }}"
+      register: hashes
+    - name: Reject missing or changed artifacts before deployment
+      ansible.builtin.assert:
+        that: item.stat.isreg and item.stat.checksum == item.item.sha256
+      loop: "{{ hashes.results }}"
+      loop_control: {label: "{{ item.item.dir }}"}
+    - name: Make private service directories
+      ansible.builtin.file:
+        path: "{{ project }}/{{ item }}"
+        state: directory
+        mode: '0700'
+      loop: ['', data, artifacts, 'build-{{ revision }}']
+    - name: Transfer only approved artifact files
+      ansible.builtin.copy:
+        src: "{{ bundle }}/{{ item.dir }}/{{ item.dir }}.json"
+        dest: "{{ project }}/artifacts/{{ item.dir }}.json"
+        mode: '0400'
+      diff: false
+      no_log: true
+      loop: "{{ files }}"
+      when: not ansible_check_mode
+    - name: Check for local revision-tagged image
+      ansible.builtin.command: 'docker image ls --quiet {{ image }}'
+      register: built
+      changed_when: false
+      check_mode: false
+    - name: Build from an allowlisted archive of committed serving code
+      when: not built.stdout and not ansible_check_mode
+      block:
+        - name: Allocate controller archive path
+          delegate_to: localhost
+          ansible.builtin.tempfile: {suffix: .tar}
+          register: archive
+        - name: Export only pinned runtime files (never copy the checkout)
+          delegate_to: localhost
+          ansible.builtin.command: >-
+            git -C {{ repo }} archive --format=tar -o {{ archive.path }} {{ revision }} --
+            standalone/Dockerfile standalone/Dockerfile.dockerignore standalone/runtime.py standalone/requirements.txt
+            web/app.py web/ui_contract.py web/templates/index.html web/static/demo.css
+            src/lambda/model.py src/lambda/model_v2.py src/lambda/prediction_contract.py
+            src/lambda/live_arrival.py src/lambda/transit_web.py
+          changed_when: false
+        - name: Transfer serving code to isolated build context
+          ansible.builtin.unarchive:
+            src: "{{ archive.path }}"
+            dest: "{{ project }}/build-{{ revision }}"
+        - name: Build local image without publishing
+          ansible.builtin.command: >-
+            docker build --label org.opencontainers.image.revision={{ revision }}
+            -t {{ image }} -f standalone/Dockerfile .
+          args: {chdir: "{{ project }}/build-{{ revision }}"}
+          changed_when: true
+      always:
+        - name: Remove temporary controller archive
+          delegate_to: localhost
+          ansible.builtin.file: {path: "{{ archive.path }}", state: absent}
+          when: archive.path is defined
+    - name: Install scoped compose manifest
+      ansible.builtin.copy:
+        src: "{{ manifest }}"
+        dest: "{{ project }}/compose.yml"
+        mode: '0600'
+      when: not ansible_check_mode
+    - name: Validate compose config
+      when: not ansible_check_mode
+      ansible.builtin.command: docker compose -p subway config --quiet
+      args: {chdir: "{{ project }}"}
+      changed_when: false
+    - name: Converge only subway and wait for its Docker health check
+      when: not ansible_check_mode
+      ansible.builtin.command: docker compose -p subway up -d --no-build --no-deps --wait --wait-timeout 90 subway
+      args: {chdir: "{{ project }}"}
+      register: up
+      changed_when: "'Started' in up.stderr or 'Created' in up.stderr or 'Recreated' in up.stderr"
