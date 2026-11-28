@@ -14,7 +14,7 @@
     homepage_css_file: /home/yeoun/docker_volumes/homepage/config/custom.css
     homepage_css_src: "{{ playbook_dir }}/../compose/n4200/homepage/config/custom.css"
     # sha256 of the live custom.css before the 2026-11-28 Aero visibility tweak (previously deployed candidate)
-    homepage_css_known_sha256: e73787d3b2af2cb52bad0ac24feedcb734e6634574d97d8e855d0c40bd4339af
+    homepage_css_known_sha256: 896c009030a4b7c46ccae03e76c9decd2ab0a6abdd0f0c468b2f729a123d8168
     homepage_bg_src: "{{ playbook_dir }}/../compose/n4200/homepage/config/background-aero.jpg"
     homepage_bg_uri: "data:image/jpeg;base64,{{ lookup('ansible.builtin.pipe', 'base64 -w0 ' ~ homepage_bg_src) }}"
     homepage_settings_rendered: >-
