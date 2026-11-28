@@ -225,8 +225,8 @@
 .service-card .service-block { background: rgb(2 24 60 / 0.42) !important; }
 
 /* 채도/밝기는 Tailwind 허용값(50/100/150)에 115가 없어 CSS로 직접 지정 */
-/* 배경 블러는 settings의 blur(최소 8px)가 과해서 CSS로 약하게(4px). scale은 가장자리 번짐 방지 */
-#background { filter: blur(4px) saturate(1.2) brightness(1); transform: scale(1.03); }
+/* 배경 블러는 settings의 blur(최소 8px)가 과해서 CSS로 직접(14px). scale은 가장자리 번짐 방지 */
+#background { filter: blur(14px) saturate(1.2) brightness(1); transform: scale(1.06); }
 
 /* 하단 컨트롤(팔레트/새로고침/테마 토글): 잔디 위에서도 보이도록 */
 #footer svg, #footer button { filter: drop-shadow(0 1px 2px rgb(0 24 56 / 0.8)); }
