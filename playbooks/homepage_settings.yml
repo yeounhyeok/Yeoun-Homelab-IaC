@@ -1,7 +1,10 @@
 ---
 # Only Homepage settings; never touches services/widgets/credentials or restarts Docker.
-# Drift guard: live file must equal the candidate once the intended keys (target, group columns, 앱·도구 row) are applied.
+# Drift guard: live file must equal the candidate once the intended keys (target, group columns, 앱·도구 row, background, cardBlur) are applied.
+# Background image: Homepage has no local image mount, so background-aero.jpg is inlined as a data URI at deploy time
+# (settings.yaml holds the placeholder `data-uri:background-aero.jpg`). Adds ~97 KB to the live settings.yaml.
 # ansible-playbook playbooks/homepage_settings.yml -l n4200
+# Background/CSS-only changes need no restart (verified 2026-11-28): add -e homepage_restart_on_change=false
 - name: Deploy Homepage same-tab link settings
   hosts: n4200
   gather_facts: false
@@ -10,8 +13,13 @@
     homepage_settings_src: "{{ playbook_dir }}/../compose/n4200/homepage/config/settings.yaml"
     homepage_css_file: /home/yeoun/docker_volumes/homepage/config/custom.css
     homepage_css_src: "{{ playbook_dir }}/../compose/n4200/homepage/config/custom.css"
-    # sha256 of the live custom.css before the 2026-11-19 layout change (imported baseline)
-    homepage_css_known_sha256: 25d7af81d090439ad32981f0bedd752f856ba7a0622a0b60f09e74ccc7496ff2
+    # sha256 of the live custom.css before the 2026-11-28 Aero visibility tweak (previously deployed candidate)
+    homepage_css_known_sha256: e73787d3b2af2cb52bad0ac24feedcb734e6634574d97d8e855d0c40bd4339af
+    homepage_bg_src: "{{ playbook_dir }}/../compose/n4200/homepage/config/background-aero.jpg"
+    homepage_bg_uri: "data:image/jpeg;base64,{{ lookup('ansible.builtin.pipe', 'base64 -w0 ' ~ homepage_bg_src) }}"
+    homepage_settings_rendered: >-
+      {{ lookup('ansible.builtin.file', homepage_settings_src, rstrip=false)
+         | replace('data-uri:background-aero.jpg', homepage_bg_uri) }}
   tasks:
     - name: Read current settings
       ansible.builtin.slurp:
@@ -25,13 +33,15 @@
             ((homepage_before.content | b64decode | from_yaml)
               | combine({'target': '_self', 'maxGroupColumns': 4,
                          'layout': {'앱·도구': {'style': 'row', 'columns': 4, 'icon': 'mdi-apps'}}},
-                        recursive=True))
-            == (lookup('file', homepage_settings_src) | from_yaml)
+                        recursive=True)
+              | combine({'background': (homepage_settings_rendered | from_yaml).background,
+                         'cardBlur': (homepage_settings_rendered | from_yaml).cardBlur}))
+            == (homepage_settings_rendered | from_yaml)
         fail_msg: Settings drift beyond link target; review instead of overwriting.
 
     - name: Install settings with backup
       ansible.builtin.copy:
-        src: "{{ homepage_settings_src }}"
+        content: "{{ homepage_settings_rendered }}"
         dest: "{{ homepage_settings_file }}"
         mode: '0664'
         backup: true
@@ -41,6 +51,7 @@
       ansible.builtin.command: docker restart homepage
       when:
         - not ansible_check_mode
+        - homepage_restart_on_change | default(true) | bool
         - homepage_settings_copy.changed or (homepage_force_reload | default(false) | bool)
       changed_when: true
 
@@ -53,7 +64,7 @@
     - name: Verify semantic equality
       ansible.builtin.assert:
         that:
-          - (homepage_after.content | b64decode | from_yaml) == (lookup('file', homepage_settings_src) | from_yaml)
+          - (homepage_after.content | b64decode | from_yaml) == (homepage_settings_rendered | from_yaml)
           - (homepage_after.content | b64decode | from_yaml).target == '_self'
       when: not ansible_check_mode
 

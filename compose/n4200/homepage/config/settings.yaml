@@ -1,15 +1,16 @@
 ---
-# Redesign 2026-10-16. background block is unchanged from previous config.
+# Redesign 2026-10-16. background replaced 2026-11-28 (Frutiger Aero).
 title: Yeoun's Home Server
 description: Yeoun's Home Server
 background:
-  image: https://i.pinimg.com/736x/41/20/97/4120973c715fbcaa8baeb348e7610b5d.jpg
-  blur: sm
-  saturate: 60
+  # Frutiger Aero (2026-11-28): image is inlined as a data URI at deploy time from
+  # background-aero.jpg (playbooks/homepage_settings.yml); Homepage has no local image mount.
+  image: data-uri:background-aero.jpg
+  saturate: 100
   brightness: 100
-  opacity: 50
+  opacity: 100  # Homepage: image opacity (overlay 0%)
 headerStyle: boxedWidgets
-cardBlur: md
+cardBlur: sm
 cardStyle: hairline
 blockStyle: refined
 statusStyle: dot

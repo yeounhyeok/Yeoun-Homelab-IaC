@@ -1,6 +1,6 @@
 /* ============================================================
    Yeoun's Home Server — Homepage custom.css  (2026-10-16 redesign)
-   - 배경(background)은 settings.yaml 그대로 두고 건드리지 않는다.
+   - 배경(background)은 settings.yaml(Aero 하늘 사진) — 하단 Frutiger Aero 섹션에서 스크림/유리 처리.
    - 12칸 그리드 + 반응형, 글래스 카드, 아이콘 북마크 정돈
    ============================================================ */
 
@@ -127,3 +127,110 @@
 /* 스크롤바 */
 ::-webkit-scrollbar { width: 8px; height: 8px; }
 ::-webkit-scrollbar-thumb { background: rgb(148 163 184 / 0.35); border-radius: 8px; }
+
+/* ============================================================
+   Frutiger Aero (2026-11-28) — 밝은 하늘/잔디 배경 위 가독성 확보
+   - 배경: settings.yaml background (data URI) + 아래 스크림
+   - 카드/위젯/그룹 헤더는 글로시 유리(Aero glass)로, 글자는 흰색 + 그림자
+   ============================================================ */
+
+/* 배경 위 스크림: 위는 하늘색을 살리고 아래(잔디)는 조금 더 눌러 글자 대비 확보 */
+#background::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(120% 80% at 50% 0%, rgb(255 255 255 / 0.10), transparent 60%),
+    linear-gradient(180deg, rgb(3 32 72 / 0.00) 0%, rgb(3 32 72 / 0.06) 55%, rgb(2 26 58 / 0.18) 100%);
+  pointer-events: none;
+}
+
+/* 글자: 전부 흰색 + 부드러운 어두운 그림자 */
+.service-group-name,
+.bookmark-group-name,
+#information-widgets,
+#information-widgets * {
+  text-shadow: 0 1px 3px rgb(0 24 56 / 0.9), 0 0 8px rgb(0 24 56 / 0.55);
+}
+.service-group-name,
+.bookmark-group-name { color: #fff !important; opacity: 1 !important; }
+.service-name { color: #fff !important; text-shadow: 0 1px 3px rgb(0 24 56 / 0.9), 0 0 8px rgb(0 24 56 / 0.55); }
+.service-description { opacity: 0.88 !important; color: rgb(232 244 255) !important; text-shadow: 0 1px 3px rgb(0 24 56 / 0.9), 0 0 6px rgb(0 24 56 / 0.5); }
+
+/* 그룹 헤더: 유리 알약(pill) */
+.services-group > button,
+.bookmark-group > button {
+  width: fit-content !important;
+  padding: 0.28rem 0.95rem 0.28rem 0.7rem;
+  border-radius: 999px;
+  background: linear-gradient(180deg, rgb(255 255 255 / 0.30) 0%, rgb(20 90 150 / 0.42) 52%, rgb(10 60 120 / 0.52) 100%);
+  border: 1px solid rgb(255 255 255 / 0.40);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.55), 0 4px 14px -6px rgb(0 40 90 / 0.6);
+  backdrop-filter: blur(10px) saturate(1.3);
+}
+.service-group-icon,
+.bookmark-group-icon { opacity: 1 !important; color: #fff; filter: drop-shadow(0 1px 2px rgb(0 24 56 / 0.7)); }
+
+/* 서비스 카드: 글로시 유리 */
+.service-card {
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / 0.22) 0%, rgb(255 255 255 / 0.04) 42%, rgb(0 0 0 / 0) 43%),
+    linear-gradient(180deg, rgb(14 70 128 / 0.44) 0%, rgb(6 40 90 / 0.54) 100%) !important;
+  border: 1px solid rgb(255 255 255 / 0.34) !important;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.45), 0 8px 20px -10px rgb(0 30 70 / 0.65);
+  backdrop-filter: blur(7px) saturate(1.45);
+}
+.service-card:hover {
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / 0.30) 0%, rgb(255 255 255 / 0.07) 42%, rgb(0 0 0 / 0) 43%),
+    linear-gradient(180deg, rgb(24 96 160 / 0.52) 0%, rgb(10 58 112 / 0.60) 100%) !important;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.55), 0 10px 24px -10px rgb(0 30 70 / 0.75), 0 0 0 1px rgb(160 220 255 / 0.35);
+}
+
+/* 아이콘 북마크 */
+.bookmark a {
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / 0.24) 0%, rgb(255 255 255 / 0.04) 45%, rgb(0 0 0 / 0) 46%),
+    linear-gradient(180deg, rgb(14 70 128 / 0.44) 0%, rgb(6 40 90 / 0.54) 100%) !important;
+  border: 1px solid rgb(255 255 255 / 0.34) !important;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.45), 0 6px 14px -8px rgb(0 30 70 / 0.65);
+  backdrop-filter: blur(4px) saturate(1.4);
+}
+.bookmark a:hover {
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / 0.32) 0%, rgb(255 255 255 / 0.07) 45%, rgb(0 0 0 / 0) 46%),
+    linear-gradient(180deg, rgb(24 96 160 / 0.54) 0%, rgb(10 58 112 / 0.62) 100%) !important;
+}
+
+/* 상단 정보 위젯(제목/자원/검색/날씨/시계) */
+#information-widgets .widget-container,
+#information-widgets .information-widget-search {
+  background: linear-gradient(180deg, rgb(255 255 255 / 0.20) 0%, rgb(14 70 128 / 0.44) 48%, rgb(6 40 90 / 0.54) 100%) !important;
+  border: 1px solid rgb(255 255 255 / 0.34);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.45), 0 8px 20px -10px rgb(0 30 70 / 0.65);
+  backdrop-filter: blur(7px) saturate(1.45);
+}
+#information-widgets span,
+#information-widgets div { color: #fff; }
+#information-widgets input[type="text"],
+#information-widgets input[type="search"] {
+  background: rgb(255 255 255 / 0.24) !important;
+  border-color: rgb(255 255 255 / 0.55) !important;
+  color: #fff !important;
+}
+#information-widgets input::placeholder { color: rgb(255 255 255 / 0.92); text-shadow: 0 1px 2px rgb(0 24 56 / 0.6); }
+
+/* 위젯 수치 블록(서비스 카드 안) */
+.service-container .service-block,
+.service-card .service-block { background: rgb(2 24 60 / 0.42) !important; }
+
+/* 채도/밝기는 Tailwind 허용값(50/100/150)에 115가 없어 CSS로 직접 지정 */
+/* 배경 블러는 settings의 blur(최소 8px)가 과해서 CSS로 약하게(2px). scale은 가장자리 번짐 방지 */
+#background { filter: blur(2px) saturate(1.2) brightness(1); transform: scale(1.03); }
+
+/* 하단 컨트롤(팔레트/새로고침/테마 토글): 잔디 위에서도 보이도록 */
+#footer svg, #footer button { filter: drop-shadow(0 1px 2px rgb(0 24 56 / 0.8)); }
+
+/* 카드 안 수치/상태 글자: 흰색 + 그림자 고정 (밝은 하늘 위 가독성) */
+.service-block, .service-block * { color: #fff !important; text-shadow: 0 1px 3px rgb(0 24 56 / 0.9); }
+.service-description { opacity: 1 !important; }
