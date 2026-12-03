@@ -13,6 +13,7 @@ compose_projects:
   - { name: onlyoffice, dir: docker_volumes/onlyoffice, file: docker-compose.yml, secrets: true }
   - { name: rhwp-studio, dir: docker_volumes/rhwp-studio, file: docker-compose.yml }
   - { name: syncthing_arm, dir: docker_volumes/syncthing_arm, file: docker-compose.yml }
+  - { name: terminal-mcp, dir: docker_volumes/terminal-mcp, file: docker-compose.yml, secrets: true, extra_files: [Dockerfile, app.py, requirements.txt, nodes.json] }
   - { name: transmission, dir: docker_volumes/transmission, file: compose.yml }
   - { name: uptimekuma, dir: docker_volumes/uptimekuma, file: compose.yaml }
   - { name: vaultwarden, dir: docker_volumes/vaultwarden, file: docker-compose.yml }

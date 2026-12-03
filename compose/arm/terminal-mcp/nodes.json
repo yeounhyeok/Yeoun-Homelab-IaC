@@ -1,0 +1,6 @@
+{
+  "arm":     {"host": "100.117.250.54", "user": "ubuntu", "note": "hub: 2 cores, control/SSH/status only. Hermes, docker, Obsidian vault original"},
+  "n4000":   {"host": "100.124.4.110",  "user": "yeoun",  "note": "Nginx Proxy Manager, obsidian-mcp. root fs = eMMC"},
+  "n4200":   {"host": "100.107.164.5",  "user": "yeoun",  "note": "headless: homepage, Open WebUI. never suspend/shutdown"},
+  "lab":     {"host": "100.65.253.68",  "user": "yeoun",  "port": 2222, "note": "WSL on the lab/desktop box; preferred for general compute/GPU jobs"}
+}

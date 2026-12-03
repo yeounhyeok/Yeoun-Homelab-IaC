@@ -1,0 +1,21 @@
+# Managed in Yeoun-Homelab-IaC (compose/arm/terminal-mcp).
+# Remote MCP server: lets an OAuth-authenticated LLM client (claude.ai connector) run commands
+# on the homelab nodes over SSH. Public path: CF Tunnel -> NPM(n4000) -> arm:8430 (tailnet bind).
+services:
+  terminal-mcp:
+    build: .
+    image: terminal-mcp:local
+    container_name: terminal-mcp
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      TERMMCP_PUBLIC_URL: https://term.yeoun.org
+    ports:
+      - "100.117.250.54:8430:8430"
+    volumes:
+      - ./data:/data
+      - ./nodes.json:/config/nodes.json:ro
+      - ./ssh/id_ed25519:/ssh/id_ed25519:ro
+    mem_limit: 256m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
