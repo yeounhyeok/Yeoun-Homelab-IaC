@@ -17,6 +17,14 @@
                 href: https://audiomuse.yeoun.org
                 ping: https://audiomuse.yeoun.org
                 description: 음악 분석·추천 재생목록 (lab GPU)
+      - id: terminal-mcp
+        after: '^      description: 웹 VS Code$'   # end of 앱·도구 group
+        block: |2
+            - Terminal MCP:
+                icon: mdi-console
+                href: https://term.yeoun.org/healthz
+                ping: https://term.yeoun.org/healthz
+                description: 서버 터미널 MCP (claude.ai 커넥터 · arm)
       - id: iptime-ap
         after: '^      ping: https://skb.yeoun.org$'   # below SKB router card in 네트워크·보안
         block: |2
