@@ -1,6 +1,6 @@
 <div align="center">
 
-# 🏰 Yeoun Homelab IaC (`The Iron Fortress` & `ino`)
+# 🏰 Yeoun Homelab IaC
 
 **Declarative Multi-Node Hybrid Cloud, Edge Infrastructure & Dedicated GPU Compute Workstation**
 
