@@ -113,6 +113,12 @@
       changed_when: "'Installed ' in ino_research_install.stderr or 'Uninstalled ' in ino_research_install.stderr"
       when: not ansible_check_mode
 
+    - name: Disable reduced-precision matmul reduction by default inside the venv
+      ansible.builtin.copy:
+        src: sitecustomize.py
+        dest: "{{ ino_research_root }}/.venv/lib/python{{ ino_research_python }}/site-packages/sitecustomize.py"
+        mode: '0644'
+
     - name: Verify package consistency inside the venv
       ansible.builtin.command:
         chdir: "{{ ino_research_root }}"

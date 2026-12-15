@@ -17,4 +17,4 @@ source .venv/bin/activate
 python check_cuda.py
 ```
 
-`uv`와 Python 3.12, 캐시 및 가상환경은 해당 경로로 격리합니다. 시스템 Python, 드라이버, 부팅 설정, GPU 모듈, 다른 계정, Docker, W&B는 관리하지 않습니다. CUDA 12.8은 PyTorch 런타임이며 시스템 nvcc는 설치하지 않습니다. 잠금 갱신 시 `files/`에서 `requirements.lock` 헤더의 명령을 실행하고 공식 PyTorch wheel URL·해시를 대조합니다. 연산 확인은 학습 실험이나 성능 벤치마크가 아닙니다.
+`uv`와 Python 3.12, 캐시 및 가상환경은 해당 경로로 격리하며, `.venv`의 `sitecustomize.py`로 `allow_fp16/bf16_reduced_precision_reduction`을 기본 비활성화합니다. 시스템 Python, 드라이버, 부팅 설정, GPU 모듈, 다른 계정, Docker, W&B는 관리하지 않습니다. CUDA 12.8은 PyTorch 런타임이며 시스템 nvcc는 설치하지 않습니다. 잠금 갱신 시 `files/`에서 `requirements.lock` 헤더의 명령을 실행하고 공식 PyTorch wheel URL·해시를 대조합니다. 연산 확인은 학습 실험이나 성능 벤치마크가 아닙니다.
