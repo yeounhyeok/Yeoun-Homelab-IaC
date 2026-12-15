@@ -1,0 +1,140 @@
+---
+- name: Require explicit ino inventory, endpoint and private home
+  ansible.builtin.assert:
+    that:
+      - ino_research_enabled | bool
+      - inventory_hostname == 'ino' and inventory_hostname in groups.get('ino_nodes', [])
+      - ansible_host == ino_host_line.split()[0] and ansible_user == 'yeoun' and ansible_port | int == 22
+      - ino_research_root == '/home/yeoun/ino-research'
+      - ino_research_confirmed_sessions is sequence and ino_research_confirmed_sessions is not string
+
+- name: Verify host, session ownership, free space and GPU availability
+  ansible.builtin.command: &ino_research_preflight
+    argv:
+      - /usr/bin/python3
+      - -IBc
+      - "{{ lookup('ansible.builtin.file', role_path + '/files/preflight.py') }}"
+      - "{{ ino_research_confirmed_sessions | to_json }}"
+      - "{{ ino_expected_hostname }}"
+      - "{{ ino_existing_user }}"
+  no_log: true
+  register: ino_research_state
+  check_mode: false
+  changed_when: false
+
+- name: Set private research directory permissions
+  ansible.builtin.file:
+    path: "{{ ino_research_root }}"
+    state: directory
+    mode: '0700'
+
+- name: Install the isolated runtime and verify it
+  when: not ansible_check_mode or ino_research_state.stdout == 'existing'
+  environment:
+    UV_PYTHON_INSTALL_DIR: "{{ ino_research_root }}/python"
+    UV_CACHE_DIR: "{{ ino_research_root }}/cache"
+    UV_CONCURRENT_DOWNLOADS: '2'
+    UV_HTTP_TIMEOUT: '90'
+  block:
+    - name: Mark this directory as role managed
+      ansible.builtin.copy:
+        content: "ino_research\n"
+        dest: "{{ ino_research_root }}/.ansible-managed"
+        mode: '0600'
+
+    - name: Deploy the dependency lock and smoke test
+      ansible.builtin.copy:
+        src: "{{ item }}"
+        dest: "{{ ino_research_root }}/{{ item }}"
+        mode: '0600'
+      loop: [requirements.lock, check_cuda.py]
+      diff: false
+
+    - name: Download the checksum-pinned uv wheel without running an installer
+      ansible.builtin.get_url:
+        url: "{{ ino_research_uv_url }}"
+        dest: "{{ ino_research_root }}/uv.whl"
+        checksum: "sha256:{{ ino_research_uv_sha256 }}"
+        mode: '0600'
+        timeout: 45
+      when: not ansible_check_mode
+
+    - name: Extract only the verified uv executable atomically
+      ansible.builtin.command:
+        chdir: "{{ ino_research_root }}"
+        argv:
+          - /usr/bin/python3
+          - -IBc
+          - |
+            from pathlib import Path
+            import hashlib, os, sys, tempfile, zipfile
+            with open('uv.whl', 'rb') as f:
+                if hashlib.file_digest(f, 'sha256').hexdigest() != sys.argv[1]:
+                    sys.exit('uv wheel hash mismatch')
+                with zipfile.ZipFile(f) as z:
+                    data = z.read('uv-0.13.15.data/scripts/uv')
+            uv = Path('uv')
+            if not uv.exists() or uv.read_bytes() != data or not os.access(uv, os.X_OK):
+                with tempfile.NamedTemporaryFile(dir='.', delete=False) as out:
+                    out.write(data)
+                    os.fchmod(out.fileno(), 0o700)
+                os.replace(out.name, uv)
+                print('installed')
+          - "{{ ino_research_uv_sha256 }}"
+      register: ino_research_extract
+      changed_when: ino_research_extract.stdout == 'installed'
+      when: not ansible_check_mode
+
+    - name: Create the private virtual environment without replacing an existing one
+      ansible.builtin.command:
+        chdir: "{{ ino_research_root }}"
+        argv: ['./uv', '--no-config', 'venv', '--managed-python', '--python', '{{ ino_research_python }}', '.venv']
+        creates: "{{ ino_research_root }}/.venv/pyvenv.cfg"
+      when: not ansible_check_mode
+
+    - name: Install hash-locked wheels without removing unrelated packages
+      ansible.builtin.command:
+        chdir: "{{ ino_research_root }}"
+        argv:
+          - ./uv
+          - --no-config
+          - pip
+          - install
+          - --python
+          - .venv/bin/python
+          - --require-hashes
+          - '--only-binary=:all:'
+          - --no-deps
+          - -r
+          - requirements.lock
+      async: 900
+      poll: 10
+      register: ino_research_install
+      changed_when: "'Installed ' in ino_research_install.stderr or 'Uninstalled ' in ino_research_install.stderr"
+      when: not ansible_check_mode
+
+    - name: Verify package consistency inside the venv
+      ansible.builtin.command:
+        chdir: "{{ ino_research_root }}"
+        argv: ['./uv', '--no-config', 'pip', 'check', '--python', '.venv/bin/python']
+      changed_when: false
+      when: not ansible_check_mode
+
+    - name: Recheck sessions and GPU before the CUDA test
+      ansible.builtin.command: *ino_research_preflight
+      no_log: true
+      changed_when: false
+      when: not ansible_check_mode
+
+    - name: Check CUDA matrix products and gradients against CPU
+      ansible.builtin.command:
+        chdir: "{{ ino_research_root }}"
+        argv: ['/usr/bin/timeout', '45', '.venv/bin/python', '-IB', 'check_cuda.py']
+      register: ino_research_smoke
+      changed_when: false
+      when: not ansible_check_mode
+
+    - name: Report the observed runtime and results
+      ansible.builtin.debug:
+        var: ino_research_smoke.stdout_lines
+      when: not ansible_check_mode

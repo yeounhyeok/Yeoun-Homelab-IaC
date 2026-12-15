@@ -1,0 +1,138 @@
+---
+# After interactive consent: playbooks/ino_drive.yml -l ino -e drive_mount=true
+- name: Check FUSE, GPU availability, user manager and unoccupied paths
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/python3
+      - -IBc
+      - |
+        import os, re, stat, subprocess, sys
+        from pathlib import Path
+        def run(*args):
+            return subprocess.check_output(args, text=True, timeout=8).strip()
+        def require(ok, error):
+            if not ok:
+                sys.exit(error)
+        home = Path.home()
+        mount = home / 'VILAB'
+        cache = home / 'ino-drive/mount-cache'
+        units = home / '.config/systemd/user'
+        unit = units / 'ino-vilab.service'
+        require(os.access('/dev/fuse', os.R_OK | os.W_OK) and os.access('/usr/bin/fusermount3', os.X_OK), 'Missing FUSE')
+        require(not run('nvidia-smi', '--query-compute-apps=pid', '--format=csv,noheader'), 'GPU busy')
+        for path in (home / '.config', units.parent, units, cache, mount):
+            if os.path.lexists(path):
+                s = path.lstat()
+                require(stat.S_ISDIR(s.st_mode) and s.st_uid == os.getuid() and not s.st_mode & 0o002, 'Unsafe directory')
+        def prop(key):
+            return run('systemctl', '--user', 'show', unit.name, '-p', key, '--value')
+        require(prop('FragmentPath') in ('', str(unit)) and not prop('DropInPaths'), 'Unit collision')
+        if os.path.lexists(unit):
+            require(unit.is_file() and not unit.is_symlink() and unit.stat().st_uid == os.getuid()
+                    and unit.read_bytes().startswith(b'# Ansible: ino private VILAB mount\n'), 'Unmanaged service')
+        if mount.is_mount():
+            # Accept only this root, with or without the short rclone suffix.
+            fs, source = run('findmnt','-rn','-M',mount,'-o','FSTYPE,SOURCE').split()
+            require(prop('ActiveState') == 'active' and prop('FragmentPath') == str(unit)
+                    and fs == 'fuse.rclone' and re.fullmatch(r'vilab(?:\{[A-Za-z0-9_-]{5}\})?:', source), 'Foreign mount')
+            print('mounted')
+        else:
+            require(not mount.exists() or not any(mount.iterdir()), 'Local files in mountpoint; stop')
+            require(prop('ActiveState') in ('inactive','failed'), 'Service already starting or inconsistent')
+            print('unmounted')
+  register: vilab_state
+  check_mode: false
+  changed_when: false
+
+- name: Require working scoped Drive and pinned root
+  ansible.builtin.command:
+    argv: ['/usr/bin/timeout', '45', '{{ drive_home }}/drive', 'status']
+  changed_when: false
+  check_mode: false
+  no_log: true
+
+- name: Create mountpoint only while unmounted
+  ansible.builtin.file:
+    path: /home/yeoun/VILAB
+    state: directory
+    follow: false
+    mode: '0700'
+  when: vilab_state.stdout == 'unmounted'
+
+- name: Create private cache
+  ansible.builtin.file:
+    path: '{{ drive_home }}/mount-cache'
+    state: directory
+    follow: false
+    mode: '0700'
+
+- name: Create user unit directory if missing
+  ansible.builtin.command:
+    argv: ['/usr/bin/mkdir', '-m', '0700', '-p', '/home/yeoun/.config/systemd/user']
+    creates: /home/yeoun/.config/systemd/user
+
+- name: Install user unit without interrupting any live writes
+  ansible.builtin.copy:
+    src: '{{ playbook_dir }}/files/ino-vilab.service'
+    dest: /home/yeoun/.config/systemd/user/ino-vilab.service
+    mode: '0600'
+    backup: true
+  register: vilab_unit
+
+- name: Check whether the user manager survives logout
+  ansible.builtin.command:
+    argv: ['/usr/bin/loginctl', 'show-user', 'yeoun', '-p', 'Linger', '--value']
+  register: vilab_linger
+  changed_when: false
+  check_mode: false
+
+- name: Enable user manager at boot for yeoun only
+  ansible.builtin.command:
+    argv: ['/usr/bin/loginctl', 'enable-linger', 'yeoun']
+    creates: /var/lib/systemd/linger/yeoun
+  become: true
+  when: vilab_linger.stdout == 'no'
+
+- name: Start and check the mount after deployment
+  when: not ansible_check_mode
+  block:
+    - name: Validate installed user service
+      ansible.builtin.command:
+        argv: ['/usr/bin/systemd-analyze', '--user', 'verify', '/home/yeoun/.config/systemd/user/ino-vilab.service']
+      changed_when: false
+    - name: Enable and start private mount
+      ansible.builtin.systemd_service:
+        scope: user
+        name: ino-vilab.service
+        daemon_reload: '{{ vilab_unit.changed }}'
+        enabled: true
+        state: started
+    - name: Check exact private mount and read directory without logging names
+      ansible.builtin.command:
+        argv:
+          - /usr/bin/timeout
+          - '25'
+          - /usr/bin/python3
+          - -IBc
+          - |
+            import os, re, stat, subprocess, sys
+            from pathlib import Path
+            path = '/home/yeoun/VILAB'
+            def run(*args):
+                return subprocess.check_output(args, text=True, timeout=5).strip()
+            fs, source, opts = run('findmnt','-rn','-M',path,'-o','FSTYPE,SOURCE,OPTIONS').split()
+            s = os.stat(path)
+            pid = run('systemctl','--user','show','ino-vilab.service','-p','MainPID','--value')
+            args = Path('/proc',pid,'cmdline').read_bytes().split(b'\0')
+            if (fs != 'fuse.rclone' or not re.fullmatch(r'vilab(?:\{[A-Za-z0-9_-]{5}\})?:', source)
+                    or args[:4] != [b'/home/yeoun/ino-drive/rclone', b'mount', b'vilab:', path.encode()]
+                    or b'--config=/home/yeoun/ino-drive/rclone.conf' not in args
+                    or 'allow_other' in opts or 'rw' not in opts.split(',')
+                    or s.st_uid != os.getuid() or stat.S_IMODE(s.st_mode) != 0o700
+                    or run('loginctl','show-user','yeoun','-p','Linger','--value') != 'yes'
+                    or run('systemctl','--user','is-enabled','ino-vilab.service') != 'enabled'):
+                sys.exit('Verify mount and persistence')
+            with os.scandir(path) as it:
+                next(it, None)
+            print('Private mount and listing OK')
+      changed_when: false

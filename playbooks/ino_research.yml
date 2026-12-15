@@ -1,0 +1,7 @@
+---
+- name: Provision the private ino research environment without privilege escalation
+  hosts: ino
+  gather_facts: false
+  become: false
+  roles:
+    - role: ino_research

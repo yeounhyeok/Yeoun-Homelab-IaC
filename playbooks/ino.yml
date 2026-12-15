@@ -1,0 +1,54 @@
+---
+- name: Manage only the ino administrator (separate inventory)
+  hosts: ino
+  gather_facts: false
+  pre_tasks:
+    - name: Require the approved endpoint and inventory
+      ansible.builtin.assert:
+        that:
+          - inventory_hostname in groups.get('ino_nodes', [])
+          - ansible_host == ino_host_line.split()[0]
+          - ansible_user in ['yeoun', ino_existing_user] and ansible_port | int == 22
+          - ino_workstation_enabled | bool
+          - ino_host_line.startswith(ansible_host + ' ssh-ed25519 ')
+          - ino_admin_pubkey is match('^ssh-ed25519 [A-Za-z0-9+/=]+$')
+      no_log: true
+      tags: [always]
+
+    - name: Pin the previously verified server key on arm only
+      ansible.builtin.copy:
+        dest: "{{ ino_ssh_dir }}/known_hosts_ino"
+        content: "{{ ino_host_line }}\n"
+        mode: '0600'
+      delegate_to: localhost
+      become: false
+      no_log: true
+      tags: [trust]
+  roles:
+    - role: ino_workstation
+      become: true
+  post_tasks:
+    - name: Manage the ino alias on the controller only
+      ansible.builtin.blockinfile:
+        path: "{{ ino_ssh_dir }}/config"
+        mode: '0600'
+        backup: true
+        insertbefore: BOF
+        marker: '# {mark} ANSIBLE ino client'
+        validate: /usr/bin/ssh -G -F %s ino
+        block: |
+          Host ino
+              HostName {{ hostvars[inventory_hostname].ansible_host }}
+              Port 22
+              User yeoun
+              IdentityFile ~/.ssh/id_ed25519
+              IdentitiesOnly yes
+              IdentityAgent none
+              ForwardAgent no
+              StrictHostKeyChecking yes
+              UserKnownHostsFile ~/.ssh/known_hosts_ino
+              HostKeyAlgorithms ssh-ed25519
+              UpdateHostKeys no
+      delegate_to: localhost
+      become: false
+      diff: false

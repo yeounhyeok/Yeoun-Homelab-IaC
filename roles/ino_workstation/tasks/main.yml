@@ -1,0 +1,75 @@
+---
+- name: Require approval and exact target before changing any account
+  ansible.builtin.assert:
+    that:
+      - ino_workstation_enabled | bool
+      - inventory_hostname == 'ino'
+      - ansible_host == ino_host_line.split()[0]
+
+- name: Refuse unexpected system, sessions or ownership of a pre-existing login
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/python3
+      - -IBc
+      - |
+        import os, pathlib, pwd, socket, subprocess, sys
+        from platform import freedesktop_os_release
+        osinfo = freedesktop_os_release()
+        if (socket.gethostname().split('.')[0], osinfo['ID'], osinfo['VERSION_ID']) != (sys.argv[1], 'ubuntu', '26.04'):
+            raise SystemExit('Unexpected target')
+        rows = subprocess.check_output(['loginctl','list-sessions','--no-legend','--no-pager'], text=True).splitlines()
+        if any(len(r.split()) < 3 or r.split()[2] not in (sys.argv[2], 'yeoun') for r in rows):
+            raise SystemExit('Unexpected login; review first')
+        home = pathlib.Path('/home/yeoun')
+        rule = pathlib.Path('/etc/sudoers.d/90-ino-yeoun')
+        try:
+            user = pwd.getpwnam('yeoun')
+        except KeyError:
+            if os.path.lexists(home) or os.path.lexists(rule):
+                raise SystemExit('Existing path; review first')
+            print('new')
+        else:
+            if user.pw_uid < 1000 or user.pw_dir != str(home) or home.is_symlink() or home.stat().st_uid != user.pw_uid:
+                raise SystemExit('Unexpected account')
+            if rule.is_symlink() or not rule.is_file() or rule.read_text().strip() != 'yeoun ALL=(ALL:ALL) NOPASSWD: ALL':
+                raise SystemExit('Not a managed account; review first')
+            print('managed')
+      - "{{ ino_expected_hostname }}"
+      - "{{ ino_existing_user }}"
+  no_log: true
+  register: ino_state
+  changed_when: false
+  check_mode: false
+
+- name: Maintain yeoun with a locked password and sudo membership
+  ansible.builtin.user:
+    name: yeoun
+    shell: /bin/bash
+    groups: sudo
+    append: true
+    password_lock: true
+    create_home: true
+    state: present
+
+- name: Authorize the personal public key only on this managed account
+  ansible.posix.authorized_key:
+    user: yeoun
+    key: "{{ ino_admin_pubkey }}"
+    state: present
+    exclusive: true
+  when: not ansible_check_mode or ino_state.stdout == 'managed'
+  no_log: true
+
+- name: Allow noninteractive administration only for yeoun
+  ansible.builtin.copy:
+    dest: /etc/sudoers.d/90-ino-yeoun
+    content: "yeoun ALL=(ALL:ALL) NOPASSWD: ALL\n"
+    mode: '0440'
+    owner: root
+    group: root
+    validate: /usr/sbin/visudo -cf %s
+
+- name: Verify complete sudo policy
+  ansible.builtin.command: /usr/sbin/visudo -cq
+  changed_when: false
+  check_mode: false

@@ -1,0 +1,144 @@
+---
+- name: Prepare private VILAB Drive tools without collecting credentials
+  hosts: ino
+  gather_facts: false
+  become: false
+  vars:
+    drive_home: /home/yeoun/ino-drive
+    drive_version: v1.76.1
+    drive_archive: 'rclone-{{ drive_version }}-linux-amd64'
+    drive_sha: '76e009a1d5d9325eeec3f9e0f6140c48f7b06a8cc66cec4d8ce8f1024ffa6c31'
+    drive_bin_sha: '61cf690cecc327eb3d9cfa0fcb2555f1a068c580ab59ae2bbd87f15ddd9c2192'
+  tasks:
+    - name: Require the dedicated inventory and personal account
+      ansible.builtin.assert:
+        that:
+          - ino_private_drive_enabled | default(false) | bool
+          - inventory_hostname == 'ino' and inventory_hostname in groups.get('ino_nodes', [])
+          - ansible_host == ino_host_line.split()[0] and ansible_user == 'yeoun' and ansible_port | int == 22
+          - drive_home == '/home/yeoun/ino-drive'
+
+    - name: Check target identity, sessions and private paths without reading credentials
+      ansible.builtin.command:
+        argv:
+          - /usr/bin/python3
+          - -IBc
+          - |
+            import hashlib, json, os, platform, pwd, stat, subprocess, sys
+            from pathlib import Path
+            def run(*args):
+                return subprocess.check_output(args, timeout=4, text=True).strip()
+            h = Path('/home/yeoun')
+            if (platform.node(), platform.machine(), pwd.getpwuid(os.getuid()).pw_name) != (sys.argv[2], 'x86_64', 'yeoun'):
+                sys.exit('Wrong host or user')
+            if Path.home() != h or h.resolve() != h or h.stat().st_uid != os.getuid() or h.stat().st_mode & 0o022:
+                sys.exit('Review home permissions')
+            confirmed = json.loads(sys.argv[1])
+            boot = hashlib.sha256(Path('/proc/sys/kernel/random/boot_id').read_bytes()).hexdigest()[:12]
+            for row in run('loginctl','list-sessions','--no-legend','--no-pager').splitlines():
+                sid, _, user, *_ = row.split()
+                if user == 'yeoun':
+                    continue
+                started = run('loginctl','show-session',sid,'-p','TimestampMonotonic','--value')
+                if user != sys.argv[3] or f'{boot}:{sid}:{started}' not in confirmed:
+                    sys.exit('Unconfirmed session')
+            d = h / 'ino-drive'
+            if d.is_symlink() or (d.exists() and (not d.is_dir() or d.stat().st_uid != os.getuid())):
+                sys.exit('Unexpected path')
+            if d.exists():
+                if any(p.is_symlink() or p.stat().st_uid != os.getuid() for p in d.iterdir()):
+                    sys.exit('Unsafe path')
+                if not (d/'.managed').is_file() or (d/'.managed').read_text() != 'ino-drive\n':
+                    sys.exit('Unmanaged directory')
+                conf = d / 'rclone.conf'
+                if conf.exists() and (not conf.is_file() or stat.S_IMODE(conf.stat().st_mode) != 0o600):
+                    sys.exit('Review OAuth config permissions')
+            print('existing' if d.exists() else 'new')
+          - "{{ drive_confirmed_sessions | default([]) | to_json }}"
+          - "{{ ino_expected_hostname }}"
+          - "{{ ino_existing_user }}"
+      no_log: true
+      register: drive_state
+      check_mode: false
+      changed_when: false
+
+    - name: Create the private home without changing other users or groups
+      ansible.builtin.file:
+        path: '{{ drive_home }}'
+        state: directory
+        mode: '0700'
+        follow: false
+
+    - name: Install isolated tools without handling OAuth or transferring user data
+      when: not ansible_check_mode or drive_state.stdout == 'existing'
+      block:
+        - name: Mark the managed directory
+          ansible.builtin.copy:
+            dest: '{{ drive_home }}/.managed'
+            content: "ino-drive\n"
+            mode: '0600'
+        - name: Check pinned rclone binary
+          ansible.builtin.stat:
+            path: '{{ drive_home }}/rclone'
+            checksum_algorithm: sha256
+          register: drive_binary
+        - name: Download verified upstream archive only if necessary
+          ansible.builtin.get_url:
+            url: 'https://github.com/rclone/rclone/releases/download/{{ drive_version }}/{{ drive_archive }}.zip'
+            dest: '{{ drive_home }}/rclone.zip'
+            checksum: 'sha256:{{ drive_sha }}'
+            mode: '0600'
+            timeout: 45
+          when: not ansible_check_mode and drive_binary.stat.checksum | default('') != drive_bin_sha
+        - name: Check both digests and atomically install just the binary
+          ansible.builtin.command:
+            chdir: '{{ drive_home }}'
+            argv:
+              - /usr/bin/python3
+              - -IBc
+              - |
+                from pathlib import Path
+                import hashlib, io, os, sys, tempfile, zipfile
+                archive = Path('rclone.zip').read_bytes()
+                if hashlib.sha256(archive).hexdigest() != sys.argv[1]:
+                    sys.exit('Bad archive digest')
+                with zipfile.ZipFile(io.BytesIO(archive)) as z:
+                    binary = z.read(sys.argv[2] + '/rclone')
+                if hashlib.sha256(binary).hexdigest() != sys.argv[3]:
+                    sys.exit('Bad executable digest')
+                with tempfile.NamedTemporaryFile(dir='.',delete=False) as f:
+                    os.fchmod(f.fileno(), 0o700)
+                    f.write(binary)
+                os.replace(f.name, 'rclone')
+              - '{{ drive_sha }}'
+              - '{{ drive_archive }}'
+              - '{{ drive_bin_sha }}'
+          when: not ansible_check_mode and drive_binary.stat.checksum | default('') != drive_bin_sha
+          changed_when: true
+        - name: Keep executable private
+          ansible.builtin.file:
+            path: '{{ drive_home }}/rclone'
+            state: file
+            mode: '0700'
+          when: not ansible_check_mode or drive_binary.stat.exists
+        - name: Install private connection helper
+          ansible.builtin.copy:
+            src: files/ino-drive.py
+            dest: '{{ drive_home }}/drive'
+            mode: '0700'
+            backup: true
+          diff: false
+        - name: Verify local tools and permissions only
+          ansible.builtin.command:
+            argv: ['{{ drive_home }}/drive', 'check']
+          changed_when: false
+          when: not ansible_check_mode
+          register: drive_check
+        - name: Show non-sensitive readiness
+          ansible.builtin.debug:
+            var: drive_check.stdout_lines
+          when: not ansible_check_mode
+
+    - name: Mount only on explicit request after consent
+      ansible.builtin.import_tasks: tasks/ino_vilab.yml
+      when: drive_mount | default(false) | bool

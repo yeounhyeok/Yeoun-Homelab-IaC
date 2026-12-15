@@ -1,0 +1,27 @@
+# Ansible: ino private VILAB mount
+[Unit]
+Description=Private VILAB Google Drive mount
+ConditionPathExists=%h/ino-drive/rclone.conf
+
+[Service]
+Type=notify
+UMask=0077
+LimitCORE=0
+ExecStartPre=/usr/bin/test ! -L %h/VILAB
+ExecStartPre=/usr/bin/test ! -L %h/ino-drive/mount-cache
+ExecStartPre=%h/ino-drive/drive status
+ExecStart=/usr/bin/env -i HOME=%h PATH=/usr/bin:/bin LANG=C.UTF-8 NOTIFY_SOCKET=${NOTIFY_SOCKET} \
+    %h/ino-drive/rclone mount vilab: %h/VILAB \
+    --config=%h/ino-drive/rclone.conf --cache-dir=%h/ino-drive/mount-cache \
+    --drive-skip-shortcuts --drive-use-trash --umask=077 --dir-perms=0700 --file-perms=0600 \
+    --vfs-cache-mode=writes --vfs-cache-max-size=16G --vfs-cache-min-free-space=30G \
+    --vfs-cache-max-age=1h --vfs-write-back=5s --dir-cache-time=2m --poll-interval=1m
+Restart=on-failure
+RestartSec=45s
+TimeoutStartSec=180s
+TimeoutStopSec=120s
+StandardOutput=null
+StandardError=null
+
+[Install]
+WantedBy=default.target

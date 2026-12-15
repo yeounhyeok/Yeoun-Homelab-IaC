@@ -1,0 +1,9 @@
+---
+ino_research_enabled: false
+ino_research_root: /home/yeoun/ino-research
+ino_research_python: '3.12'
+ino_research_uv_url: "https://files.pythonhosted.org/packages/3c/02/3b4eb5ec9e7fa1dc7d195a09e46dbc828ba671f728d7fe257ae6ec77c7b5/\
+  uv-0.13.15-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl"
+ino_research_uv_sha256: 58264a947daa2a6da71cd7d63542c0cb3369e70aec905fa13d936d7c67c93b28
+# Optional one-run, operator-confirmed session identities (boot hash:id:monotonic timestamp).
+ino_research_confirmed_sessions: []
