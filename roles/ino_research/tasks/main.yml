@@ -22,11 +22,11 @@
   check_mode: false
   changed_when: false
 
-- name: Set private research directory permissions
+- name: Set research directory permissions (labshare 그룹과 공유, ACL 은 playbooks/ino_shared.yml)
   ansible.builtin.file:
     path: "{{ ino_research_root }}"
     state: directory
-    mode: '0700'
+    mode: '0770'
 
 - name: Install the isolated runtime and verify it
   when: not ansible_check_mode or ino_research_state.stdout == 'existing'

@@ -7,5 +7,6 @@
   vars:
     npm_advanced_hosts:
       - { id: 18, file: 18-jellyfin.conf }   # jellyfin.yeoun.org
+      - { id: 53, file: 53-chat.conf }       # chat.yeoun.org (Open WebUI: websocket /ws/)
   roles:
     - npm_advanced_config

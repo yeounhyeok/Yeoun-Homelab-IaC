@@ -24,7 +24,7 @@ def require(ok, why):
 
 def private(p, mode):
     s = p.lstat()
-    require(s.st_uid == os.getuid() and stat.S_IMODE(s.st_mode) == mode and
+    require(s.st_uid == os.getuid() and stat.S_IMODE(s.st_mode) & 0o707 == mode & 0o707 and
             (stat.S_ISDIR(s.st_mode) if p == BASE else stat.S_ISREG(s.st_mode)),
             'Unexpected owner, file type or permissions')
 

@@ -1,0 +1,119 @@
+---
+# Qwen4-35B-A3B 공용 서버 (GPU 여유 게이트). 소스 = private repo yeounhyeok/ino-qwen4-gate
+#   git clone git@github.com:yeounhyeok/ino-qwen4-gate.git ~/work/ino-qwen4-gate
+#   ansible-playbook -i inventory-ino.ini playbooks/ino_qwen4.yml -l ino [--check --diff]
+#   (다른 경로면 -e qwen4_gate_src=/path/to/ino-qwen4-gate)
+#
+# 구조: chat.yeoun.org / OpenCode / qwen CLI -> :8888 relay(socket activation, 10분 유휴 종료)
+#        -> :8080 qwen4_gate.py (GPU 0, 요청 시 여유 VRAM 확인 후 llama-server 기동, 유휴·충돌 시 종료)
+# 모델/바이너리는 hsshin 의 것을 그대로 읽는다 (수정 금지). 선행: playbooks/ino_shared.yml
+# 이 플레이가 관리하지 않는 것(의도): ~/ino-chat/{oc-server.py,qwen}, macbook bridge — 개인용이라
+#   SSH 로 직접 관리하며 사본만 gate repo extras/ 에 둔다.
+- name: ino qwen4 gate and tailnet relay
+  hosts: ino
+  gather_facts: false
+  become: false
+  vars:
+    qwen4_gate_src: "{{ lookup('ansible.builtin.env', 'HOME') }}/work/ino-qwen4-gate"
+    qwen4_home: /home/yeoun/qwen4
+    qwen4_idle: 300
+    qwen4_need_mib: 15800
+  tasks:
+    - name: Require the dedicated ino inventory and a gate checkout
+      ansible.builtin.assert:
+        that:
+          - inventory_hostname == 'ino' and ansible_host == ino_host_line.split()[0] and ansible_user == 'yeoun'
+          - lookup('ansible.builtin.file', qwen4_gate_src + '/gate/qwen4_gate.py') | length > 0
+
+    - name: Preconditions (labshare group, hsshin model and server binary readable by yeoun)
+      ansible.builtin.command:
+        argv:
+          - /usr/bin/python3
+          - -IBc
+          - |
+            import os, sys
+            for p in ('/home/hsshin/llama.cpp/build/bin/llama-server', '/home/hsshin/models/run-qwen4.sh',
+                      '/home/hsshin/models/Qwen4-35B-A3B-GGUF/UD-IQ2_XS'):
+                if not os.access(p, os.R_OK): sys.exit(f'not readable: {p} (run playbooks/ino_shared.yml first)')
+            print('ok')
+      changed_when: false
+      check_mode: false
+
+    - name: Gate directories
+      ansible.builtin.file: { path: "{{ item }}", state: directory, mode: '0770' }
+      loop: ["{{ qwen4_home }}", "{{ qwen4_home }}/gate"]
+
+    - name: Gate server
+      ansible.builtin.copy:
+        src: "{{ qwen4_gate_src }}/gate/qwen4_gate.py"
+        dest: "{{ qwen4_home }}/gate/qwen4_gate.py"
+        mode: '0755'
+      register: qwen4_gate_file
+
+    - name: qwen4 CLI (+ ~/.local/bin link)
+      ansible.builtin.copy:
+        src: "{{ qwen4_gate_src }}/bin/qwen4"
+        dest: "{{ qwen4_home }}/qwen4"
+        mode: '0755'
+
+    - name: CLI on PATH
+      ansible.builtin.file:
+        src: "{{ qwen4_home }}/qwen4"
+        dest: /home/yeoun/.local/bin/qwen4
+        state: link
+
+    - name: Gate settings (created once; edit on the host or with `qwen4 idle <sec>`)
+      ansible.builtin.copy:
+        dest: "{{ qwen4_home }}/gate.env"
+        content: |
+          QWEN4_IDLE={{ qwen4_idle }}
+          QWEN4_NEED_MIB={{ qwen4_need_mib }}
+        mode: '0660'
+        force: false
+
+    - name: Gate system unit
+      become: true
+      ansible.builtin.copy:
+        src: "{{ qwen4_gate_src }}/systemd/qwen4.service"
+        dest: /etc/systemd/system/qwen4.service
+        owner: root
+        group: root
+        mode: '0644'
+      register: qwen4_unit
+
+    - name: Enable the gate (restart only when the code or unit changed)
+      become: true
+      ansible.builtin.systemd_service:
+        name: qwen4.service
+        daemon_reload: "{{ qwen4_unit.changed }}"
+        enabled: true
+        state: "{{ 'restarted' if (qwen4_unit.changed or qwen4_gate_file.changed) else 'started' }}"
+      when: not ansible_check_mode
+
+    - name: Tailnet relay units (user scope)
+      ansible.builtin.copy:
+        src: "{{ qwen4_gate_src }}/extras/ino-systemd-user/{{ item }}"
+        dest: "/home/yeoun/.config/systemd/user/{{ item }}"
+        mode: '0600'
+      loop: [hs-llama-ui.socket, hs-llama-ui.service]
+      register: qwen4_relay
+
+    - name: Enable relay socket
+      ansible.builtin.systemd_service:
+        scope: user
+        name: hs-llama-ui.socket
+        daemon_reload: "{{ qwen4_relay.changed }}"
+        enabled: true
+        state: started
+      when: not ansible_check_mode
+
+    - name: Smoke test (gate answers without touching the GPU)
+      ansible.builtin.uri:
+        url: http://127.0.0.1:8080/gate/status
+        return_content: true
+      register: qwen4_status
+      retries: 5
+      delay: 2
+      until: qwen4_status.status == 200
+      changed_when: false
+      when: not ansible_check_mode

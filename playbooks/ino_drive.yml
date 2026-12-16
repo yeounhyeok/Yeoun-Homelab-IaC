@@ -62,11 +62,11 @@
       check_mode: false
       changed_when: false
 
-    - name: Create the private home without changing other users or groups
+    - name: Create the tool home (0770; labshare ACL 은 playbooks/ino_shared.yml, rclone.conf 는 0600 유지)
       ansible.builtin.file:
         path: '{{ drive_home }}'
         state: directory
-        mode: '0700'
+        mode: '0770'
         follow: false
 
     - name: Install isolated tools without handling OAuth or transferring user data
