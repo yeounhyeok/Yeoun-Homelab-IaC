@@ -1,15 +1,15 @@
 #!/bin/bash
 # Homelab weekly DB + config backup -> n4000 HDD /mnt/usb/homelab-backup/weekly/<date>/ (keep 4)
-# stdout: exactly "OK" on success (deterministic, for cron monitor gating); failure lines otherwise. Full log in ~/.hermes/cache/backup-logs/.
-# Source of truth: Yeoun-Homelab-IaC backup/ -> deployed to arm ~/.hermes/scripts/ by playbooks/backup_job.yml. Do not edit on arm.
-# rev 2026-10-23: + non-DB config/user-file tarballs (arm-config, arm-work, arm-hermes(+state), n4000-config, n4200-config).
+# stdout: exactly "OK" on success (deterministic, for cron monitor gating); failure lines otherwise. Full log in ~/.rolex/cache/backup-logs/.
+# Source of truth: Yeoun-Homelab-IaC backup/ -> deployed to arm ~/.rolex/scripts/ by playbooks/backup_job.yml. Do not edit on arm.
+# rev 2026-10-23: + non-DB config/user-file tarballs (arm-config, arm-work, arm-rolex(+state), n4000-config, n4200-config).
 # rev 2026-10-18: pipefail on remote pipelines (rc was masked), nextcloud-db SKIP when stopped,
 #   + geometrikks-db, + SQLite app DBs (kuma config-only, NPM x2, beszel, navidrome, filebrowser, jellyfin, open-webui, vikunja)
 set -o pipefail
 TS=$(date +%Y%m%d-%H%M)
-LOGD=/home/ubuntu/.hermes/cache/backup-logs; mkdir -p $LOGD; LOG=$LOGD/weekly-$TS.log
+LOGD=/home/ubuntu/.rolex/cache/backup-logs; mkdir -p $LOGD; LOG=$LOGD/weekly-$TS.log
 W=/mnt/usb/homelab-backup/weekly; D=$W/$TS
-SNAP=/home/ubuntu/.hermes/scripts/_sqlite_snap.py
+SNAP=/home/ubuntu/.rolex/scripts/_sqlite_snap.py
 S="ssh -o ConnectTimeout=10 -o ServerAliveInterval=30 -o BatchMode=yes"
 n4(){ timeout 3600 $S n4000 "$@"; }
 # n4b: run a pipeline on n4000 under bash -o pipefail so a failing docker exec is not masked by gzip/cat
@@ -64,20 +64,34 @@ arm_config(){ tarok sudo -n tar -C /home/ubuntu "${CXA[@]}" -czf - \
   -C / path/to/code-server/config | put "$D/arm-config.tar.gz"; }
 arm_work(){ tarok tar -C /home/ubuntu --warning=no-file-changed --exclude=node_modules --exclude=.venv --exclude=venv --exclude=__pycache__ \
   --exclude=ansible_collections --exclude=.next --exclude='*.ckpt' --exclude='*.pt' --exclude='*.pth' --exclude='*.safetensors' --exclude='*.onnx' -czf - work | put "$D/arm-work.tar.gz"; }
-arm_hermes(){ local T=$(mktemp -d); local H=/home/ubuntu/.hermes
-  git -C $H/hermes-agent rev-parse HEAD > $T/hermes-agent.HEAD 2>&1; git -C $H/hermes-agent status --porcelain > $T/hermes-agent.status 2>&1
-  git -C $H/hermes-agent diff HEAD > $T/hermes-agent-local.patch 2>&1
-  tarok tar -C $H --warning=no-file-changed --exclude=./hermes-agent --exclude=./tools --exclude=./installs --exclude=./checkpoints --exclude=./lsp \
-    --exclude=./bin --exclude=./cache --exclude=./audio_cache --exclude=./logs --exclude='./state.db*' --exclude='*.db' --exclude='*.db-wal' --exclude='*.db-shm' --exclude=node_modules --exclude=__pycache__ \
-    --exclude=venv --exclude=.venv -czf - . -C $T hermes-agent.HEAD hermes-agent.status hermes-agent-local.patch | put "$D/arm-hermes.tar.gz"; local r=$?; rm -rf $T; return $r; }
-# all Hermes SQLite files via the online-backup API (a tar of a live WAL db can be inconsistent)
-arm_hermes_state(){ local H=/home/ubuntu/.hermes; python3 $SNAP $(cd $H && for f in *.db cron/*.db; do [ -f "$f" ] && printf "hermes-%s=%s/%s " "$(echo ${f%.db} | tr / -)" $H "$f"; done) | put "$D/arm-hermes-state.tar.gz"; }
+# Allowlist configuration. Do not pack the live dotenv, service tokens, CLI accounts or working scratch.
+arm_rolex(){
+  local H=/home/ubuntu/.rolex
+  tarok tar -C "$H" --warning=no-file-changed --exclude='*.db*' --exclude='*.sqlite*' --exclude='*.lock' \
+    --exclude='.env*' --exclude='*.key' --exclude=__pycache__ --exclude=node_modules --exclude=.venv \
+    -czf - SOUL.md persona.md operations.md memories skills scripts cron history.json | put "$D/arm-rolex.tar.gz"
+}
+# Snapshot the live databases and the original per-profile history through SQLite's online API.
+arm_rolex_state(){
+  local H=/home/ubuntu/.rolex file rel
+  local -a specs=()
+  for file in "$H/rolex.db" "$H/archive-v1.db" "$H/history/state.db" "$H/history/profiles/research-library-617/state.db"; do
+    [ -s "$file" ] || { echo "Missing database $file" >&2; return 1; }
+  done
+  for file in "$H"/*.db "$H"/cron/*.db "$H"/history/*.db "$H"/history/cron/*.db "$H"/history/profiles/*/*.db "$H"/history/profiles/*/cron/*.db; do
+    [ -s "$file" ] || continue
+    rel=${file#"$H"/}
+    rel=${rel%.db}
+    specs+=("rolex-${rel//\//-}=$file")
+  done
+  python3 "$SNAP" "${specs[@]}" | put "$D/arm-rolex-state.tar.gz"
+}
 N4CFG="set -f; { sudo -n tar -C /home/yeoun $CX -czf - docker_volumes/adguardhome/conf docker_volumes/nginx-proxy-manager docker_volumes/navidrome/navidrome_data docker_volumes/syncthing/config docker_volumes/moa-monitoring docker_volumes/cloudflared docs work scripts ysvpn-test mc-offload-prune.sh; r=\$?; [ \$r -le 1 ]; } | sudo -n sh -c 'cat > $D/n4000-config.tar.gz'"
 n4200_config(){ timeout 1800 ssh -o ConnectTimeout=10 -o BatchMode=yes n4200 "bash -f -o pipefail -c '{ sudo -n tar -C /home/yeoun $CX --exclude=docker_volumes/jellyfin/jellyfin/config/metadata --exclude=dist --exclude=.astro -czf - docker_volumes/home-assistant/config docker_volumes/home-assistant/matter-data docker_volumes/homepage/config docker_volumes/jellyfin/jellyfin/config docker_volumes/open-webui/data docker_volumes/vikunja/files docker_volumes/vikunja/config.yml docker_volumes/syncthing_n4200/config services/astro-blog; r=\$?; [ \$r -le 1 ]; }'" | put "$D/n4200-config.tar.gz"; }
 step arm-config arm_config
 step arm-work arm_work
-step arm-hermes arm_hermes
-step arm-hermes-state arm_hermes_state
+step arm-rolex arm_rolex
+step arm-rolex-state arm_rolex_state
 step n4000-config n4b "$N4CFG"
 step n4200-config n4200_config
 
@@ -91,7 +105,7 @@ for f in *postgres*.sql.gz *immich*.sql.gz; do [ -e "$f" ] || continue; zcat $f 
 for f in *geometrikks*.sql.gz; do [ -e "$f" ] || continue; zcat $f | tail -c 400 | grep -q "database dump complete" || { echo NO_END $f; bad=1; }; done
 for f in *mysql*.sql.gz *nextcloud*.sql.gz; do [ -e "$f" ] || continue; zcat $f | tail -c 300 | grep -q "Dump completed" || { echo NO_END $f; bad=1; }; done
 # every expected artifact must exist (nextcloud optional: SKIP when stack stopped)
-for f in arm-postgres-main.sql.gz arm-mysql-school.sql.gz arm-vaultwarden.tar.gz arm-sqlite-apps.tar.gz n4000-immich.sql.gz n4000-geometrikks.sql.gz n4000-sqlite-apps.tar.gz n4200-sqlite-apps.tar.gz arm-config.tar.gz arm-work.tar.gz arm-hermes.tar.gz arm-hermes-state.tar.gz n4000-config.tar.gz n4200-config.tar.gz; do [ -e "$f" ] || { echo MISSING $f; bad=1; }; done
+for f in arm-postgres-main.sql.gz arm-mysql-school.sql.gz arm-vaultwarden.tar.gz arm-sqlite-apps.tar.gz n4000-immich.sql.gz n4000-geometrikks.sql.gz n4000-sqlite-apps.tar.gz n4200-sqlite-apps.tar.gz arm-config.tar.gz arm-work.tar.gz arm-rolex.tar.gz arm-rolex-state.tar.gz n4000-config.tar.gz n4200-config.tar.gz; do [ -e "$f" ] || { echo MISSING $f; bad=1; }; done
 for f in *.gz; do s=$(stat -c %s $f); [ $s -gt 1000 ] || { echo TOO_SMALL $f $s; bad=1; }; done
 sha256sum * > SHA256SUMS
 ls -1d $W/2* | sort | head -n -4 | xargs -r rm -rf
