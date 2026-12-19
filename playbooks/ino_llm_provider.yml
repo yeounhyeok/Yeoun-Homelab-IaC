@@ -77,6 +77,23 @@
       ansible.builtin.file: { path: "{{ item }}", state: directory, mode: '0770' }
       loop: ["{{ provider_home }}", "{{ provider_home }}/gate"]
 
+    - name: Locate the optional MTP benchmark shipped before the rename
+      ansible.builtin.stat:
+        path: "{{ provider_home }}/bench/mtp_bench.py"
+        checksum_algorithm: sha256
+      register: old_mtp
+      tags: [provider_bench]
+
+    - name: Update paths only in the unmodified legacy MTP script
+      ansible.builtin.copy:
+        src: "{{ provider_src }}/bench/mtp_bench.py"
+        dest: "{{ provider_home }}/bench/mtp_bench.py"
+        mode: "{{ old_mtp.stat.mode }}"
+      when:
+        - old_mtp.stat.isreg | default(false)
+        - old_mtp.stat.checksum == 'fab2fa383f8fe8ab937f7259e2660cb5a6b2d2fc43010fbf707350c9cdd6cffb'
+      tags: [provider_bench]
+
     - name: Prepare the optional Muse weights without activating them
       tags: [muse_prepare]
       when: muse_enabled | bool
