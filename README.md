@@ -134,7 +134,7 @@ flowchart TB
 | `playbooks/ino_research.yml` | `ino` | Hash-locked `uv` + PyTorch CUDA 12.8 venv & `sitecustomize.py` tensor optimization |
 | `playbooks/ino_drive.yml` | `ino` | Private `rclone` FUSE mount (`~/VILAB`) with user systemd & write-back cache |
 | `playbooks/ino_shared.yml` | `ino` | `labshare` group, `/srv/shared`, home ACLs shared between `yeoun`/`hsshin` |
-| `playbooks/ino_qwen4.yml` | `ino` | GPU-free Qwen4 gate (admission control, idle unload) + tailnet relay; source in private repo `ino-qwen4-gate` — see [docs/ino-qwen4-chat.md](docs/ino-qwen4-chat.md) |
+| `playbooks/ino_llm_provider.yml` | `ino` | On-demand Qwen4 and Muse Glimmer via llama.cpp and the tailnet relay. Private repo `ino-llm-provider` · [docs/ino-llm-provider.md](docs/ino-llm-provider.md) |
 | `playbooks/compose_sync.yml` | Multi-node | Verify and synchronize Git-tracked Docker Compose stacks (`43/43` equal check) |
 | `playbooks/n4000_rebuild.yml` | `n4000` | Clean eMMC host bootstrap with opt-in external HDD UUID verification |
 | `playbooks/n4000_restore_services.yml` | `n4000` | Explicit allow-list service restoration from encrypted backups |
